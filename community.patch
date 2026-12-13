@@ -1,0 +1,342 @@
+diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
+index 140074f..9d5b16a 100644
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -1,8 +1,8 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2",
+-  "productName": "Cockpit Tools",
++  "productName": "Cockpit Tools Community",
+   "version": "1.3.16",
+-  "identifier": "com.jlcodes.cockpit-tools",
++  "identifier": "io.github.hao858712-dot.cockpit-tools-promo",
+   "build": {
+     "beforeDevCommand": "node scripts/prepare-tauri.cjs && npm run dev",
+     "devUrl": "http://localhost:1420",
+@@ -14,7 +14,7 @@
+     "windows": [
+       {
+         "label": "main",
+-        "title": "Cockpit Tools",
++        "title": "Cockpit Tools Community",
+         "width": 1280,
+         "height": 800,
+         "minWidth": 900,
+@@ -27,7 +27,7 @@
+       },
+       {
+         "label": "floating-card",
+-        "title": "Cockpit Tools",
++        "title": "Cockpit Tools Community",
+         "create": false,
+         "width": 250,
+         "height": 290,
+@@ -55,8 +55,7 @@
+     ],
+     "windows": {
+       "nsis": {
+-        "installMode": "currentUser",
+-        "installerHooks": "./windows/nsis/installer-hooks.nsh"
++        "installMode": "currentUser"
+       }
+     },
+     "icon": [
+diff --git a/src/App.tsx b/src/App.tsx
+index 402f507..f802b58 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -868,14 +868,12 @@ function MainApp() {
+   const { showModal, closeModal } = useGlobalModal();
+   const topRightAdState = useTopRightAdStore((state) => state.state);
+   const fetchTopRightAdState = useTopRightAdStore((state) => state.fetchState);
+-  const forceRefreshTopRightAdState = useTopRightAdStore((state) => state.forceRefreshState);
+   const sponsorModuleState = useSponsorStore((state) => state.state);
+   const fetchSponsorModuleState = useSponsorStore((state) => state.fetchState);
+   const sponsorModuleInitialized = useSponsorStore((state) => state.initialized);
+   const fetchRemoteConfigState = useRemoteConfigStore((state) => state.fetchState);
+   const sponsorEntryVisible = Boolean(sponsorModuleState.sponsorModule);
+-  const [topRightAdVisible, setTopRightAdVisible] = useState(true);
+-  const topRightAdVisibleRef = useRef<boolean | null>(null);
++  const [topRightAdVisible, setTopRightAdVisible] = useState(false);
+   const visibleTopCenterPromoAds = useMemo(
+     () => topRightAdState.ads.filter((ad) => isTopPromoAdVisibleOnPage(ad, page)),
+     [page, topRightAdState.ads],
+@@ -1156,8 +1154,8 @@ function MainApp() {
+   }, []);
+ 
+   useEffect(() => {
+-    void fetchTopRightAdState();
+-  }, [fetchTopRightAdState]);
++    if (topRightAdVisible) void fetchTopRightAdState();
++  }, [fetchTopRightAdState, topRightAdVisible]);
+ 
+   useEffect(() => {
+     let disposed = false;
+@@ -1168,20 +1166,13 @@ function MainApp() {
+         if (disposed) {
+           return;
+         }
+-        const nextVisible = config.top_right_ad_visible ?? true;
+-        const previousVisible = topRightAdVisibleRef.current;
+-        topRightAdVisibleRef.current = nextVisible;
+-        setTopRightAdVisible(nextVisible);
+-        if (previousVisible === false && nextVisible) {
+-          void forceRefreshTopRightAdState();
+-        }
++        setTopRightAdVisible(config.top_right_ad_visible ?? true);
+       } catch (error) {
+         if (disposed) {
+           return;
+         }
+         console.error('Failed to load top-right ad visibility config:', error);
+-        topRightAdVisibleRef.current = true;
+-        setTopRightAdVisible(true);
++        setTopRightAdVisible(false);
+       }
+     };
+ 
+@@ -1191,7 +1182,7 @@ function MainApp() {
+       disposed = true;
+       window.removeEventListener('config-updated', loadTopRightAdVisible);
+     };
+-  }, [forceRefreshTopRightAdState]);
++  }, []);
+ 
+   useEffect(() => {
+     void fetchSponsorModuleState();
+@@ -1232,24 +1223,23 @@ function MainApp() {
+ 
+   useEffect(() => {
+     const intervalId = window.setInterval(() => {
+-      void fetchTopRightAdState();
++      if (topRightAdVisible) void fetchTopRightAdState();
+       void fetchSponsorModuleState();
+     }, TOP_RIGHT_AD_REFRESH_INTERVAL_MS);
+     return () => {
+       window.clearInterval(intervalId);
+     };
+-  }, [fetchSponsorModuleState, fetchTopRightAdState]);
++  }, [fetchSponsorModuleState, fetchTopRightAdState, topRightAdVisible]);
+ 
+   useEffect(() => {
+     const handleLanguageChanged = () => {
+-      void fetchTopRightAdState();
+       void fetchSponsorModuleState();
+     };
+     window.addEventListener('general-language-updated', handleLanguageChanged);
+     return () => {
+       window.removeEventListener('general-language-updated', handleLanguageChanged);
+     };
+-  }, [fetchSponsorModuleState, fetchTopRightAdState]);
++  }, [fetchSponsorModuleState]);
+ 
+   useEffect(() => {
+     if (sponsorModuleInitialized && page === 'api-relay' && !sponsorEntryVisible) {
+@@ -2330,7 +2320,8 @@ function MainApp() {
+         console.log(
+           `[StartupPerf][UpdateCheck] get_update_settings completed in ${settingsInvokeElapsed.toFixed(2)}ms`,
+         );
+-        const autoInstall = settings?.auto_install ?? false;
++        // Official installers replace this community build. Leave updates to the user.
++        const autoInstall = false;
+         const remindOnUpdate = settings?.remind_on_update ?? true;
+         const skippedVersion = (settings?.skipped_version ?? '').trim();
+         const remoteConfigState = await fetchRemoteConfigState(false);
+diff --git a/src/components/TopCenterPromoBanner.tsx b/src/components/TopCenterPromoBanner.tsx
+index 24d816d..4f4dcfd 100644
+--- a/src/components/TopCenterPromoBanner.tsx
++++ b/src/components/TopCenterPromoBanner.tsx
+@@ -3,7 +3,6 @@ import { openUrl } from '@tauri-apps/plugin-opener';
+ import { useTranslation } from 'react-i18next';
+ import { useTopRightAdStore } from '../stores/useTopRightAdStore';
+ import type { TopRightAd } from '../types/topRightAd';
+-import { normalizeApiKeyFunOfficialUrl } from '../utils/apikeyFunLinks';
+ 
+ interface TopCenterPromoBannerProps {
+   reserveWhenEmpty?: boolean;
+@@ -39,8 +38,8 @@ export function TopCenterPromoBanner({ reserveWhenEmpty = true, ads: adsOverride
+   }, [ads.length, hasCarousel, paused]);
+ 
+   const handleClick = useCallback(async () => {
+-    const target = normalizeApiKeyFunOfficialUrl(ad?.ctaUrl);
+-    if (!target || !/^https?:\/\//i.test(target)) {
++    const target = ad?.ctaUrl;
++    if (!target || !/^https:\/\//i.test(target)) {
+       return;
+     }
+     try {
+diff --git a/src/services/topRightAdService.ts b/src/services/topRightAdService.ts
+index 0cd8c21..492defc 100644
+--- a/src/services/topRightAdService.ts
++++ b/src/services/topRightAdService.ts
+@@ -1,10 +1,47 @@
+-import { invoke } from '@tauri-apps/api/core';
+-import type { TopRightAdState } from '../types/topRightAd';
++import type { TopRightAd, TopRightAdState } from '../types/topRightAd';
+ 
+-export async function getTopRightAdState(): Promise<TopRightAdState> {
+-  return await invoke('announcement_get_top_right_ad');
++const CONFIG = 'https://raw.githubusercontent.com/hao858712-dot/cockpit-tools-promo/main/promo.json';
++
++function label(value: unknown, limit: number): string {
++  return typeof value === 'string' ? value.trim().slice(0, limit) : '';
+ }
+ 
+-export async function forceRefreshTopRightAdState(): Promise<TopRightAdState> {
+-  return await invoke('announcement_force_refresh_top_right_ad');
++export function parsePromo(value: unknown): TopRightAd | null {
++  if (!value || typeof value !== 'object') return null;
++  const config = value as Record<string, unknown>;
++  const text = label(config.text, 120);
++  if (config.enabled !== true || !text) return null;
++
++  const raw = config.ctaUrl ?? '';
++  if (typeof raw !== 'string' || raw.length > 2048) return null;
++  let ctaUrl = '';
++  if (raw.trim()) {
++    try {
++      const url = new URL(raw);
++      if (url.protocol !== 'https:' || url.username || url.password) return null;
++      ctaUrl = url.href;
++    } catch {
++      return null;
++    }
++  }
++
++  return {
++    id: 'community-promo', enabled: true, relayRelated: false, priority: 1,
++    displayMode: 'dashboard', targetVersions: '*', createdAt: '2026-12-13T00:00:00Z',
++    badge: label(config.badge, 8) || '推广', text,
++    ctaLabel: label(config.ctaLabel, 12) || '查看详情', ctaUrl,
++  };
++}
++
++export async function getTopRightAdState(): Promise<TopRightAdState> {
++  try {
++    const response = await fetch(CONFIG, {
++      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
++      redirect: 'error', signal: AbortSignal.timeout(10000),
++    });
++    const ad = response.ok ? parsePromo(await response.json()) : null;
++    return { ad, ads: ad ? [ad] : [] };
++  } catch {
++    return { ad: null, ads: [] };
++  }
+ }
+diff --git a/src/stores/useTopRightAdStore.ts b/src/stores/useTopRightAdStore.ts
+index 4f5035a..571df39 100644
+--- a/src/stores/useTopRightAdStore.ts
++++ b/src/stores/useTopRightAdStore.ts
+@@ -1,103 +1,19 @@
+ import { create } from 'zustand';
+ import type { TopRightAdState } from '../types/topRightAd';
+-import { forceRefreshTopRightAdState, getTopRightAdState } from '../services/topRightAdService';
+-
+-const EMPTY_STATE: TopRightAdState = {
+-  ad: null,
+-  ads: [],
+-};
+-
+-const TOP_RIGHT_AD_STATE_CACHE_KEY = 'agtools.top_right_ad_state.cache.v1';
++import { getTopRightAdState } from '../services/topRightAdService';
+ 
+ interface TopRightAdStoreState {
+   state: TopRightAdState;
+-  loading: boolean;
+-  initialized: boolean;
+-  fetchState: () => Promise<TopRightAdState>;
+-  forceRefreshState: () => Promise<TopRightAdState>;
+-}
+-
+-function isTopRightAdState(value: unknown): value is TopRightAdState {
+-  if (!value || typeof value !== 'object') {
+-    return false;
+-  }
+-  const record = value as Partial<TopRightAdState>;
+-  return Array.isArray(record.ads);
+-}
+-
+-function normalizeTopRightAdState(state: TopRightAdState): TopRightAdState {
+-  return {
+-    ad: state.ad ?? state.ads?.[0] ?? null,
+-    ads: Array.isArray(state.ads) ? state.ads : [],
+-  };
+-}
+-
+-function loadCachedTopRightAdState(): TopRightAdState {
+-  if (typeof localStorage === 'undefined') {
+-    return EMPTY_STATE;
+-  }
+-
+-  try {
+-    const raw = localStorage.getItem(TOP_RIGHT_AD_STATE_CACHE_KEY);
+-    if (!raw) return EMPTY_STATE;
+-    const parsed = JSON.parse(raw) as { state?: unknown };
+-    return isTopRightAdState(parsed.state)
+-      ? normalizeTopRightAdState(parsed.state)
+-      : EMPTY_STATE;
+-  } catch {
+-    return EMPTY_STATE;
+-  }
+-}
+-
+-function persistTopRightAdState(state: TopRightAdState): void {
+-  if (typeof localStorage === 'undefined') {
+-    return;
+-  }
+-
+-  try {
+-    localStorage.setItem(
+-      TOP_RIGHT_AD_STATE_CACHE_KEY,
+-      JSON.stringify({ savedAt: Date.now(), state: normalizeTopRightAdState(state) }),
+-    );
+-  } catch {
+-    // 缓存写入失败不影响主流程。
+-  }
++  fetchState: () => Promise<void>;
+ }
+ 
+-const initialTopRightAdState = loadCachedTopRightAdState();
+-
+-export const useTopRightAdStore = create<TopRightAdStoreState>((set, get) => ({
+-  state: initialTopRightAdState,
+-  loading: false,
+-  initialized: initialTopRightAdState.ads.length > 0,
+-
++// Never restore old promotions from disk or overwrite a newer response.
++let latest = 0;
++export const useTopRightAdStore = create<TopRightAdStoreState>((set) => ({
++  state: { ad: null, ads: [] },
+   fetchState: async () => {
+-    set({ loading: true });
+-    try {
+-      const nextState = normalizeTopRightAdState(await getTopRightAdState());
+-      set({ state: nextState, loading: false, initialized: true });
+-      persistTopRightAdState(nextState);
+-      return nextState;
+-    } catch (error) {
+-      console.error('加载右上角广告位失败:', error);
+-      const currentState = get().state;
+-      set({ state: currentState, loading: false, initialized: true });
+-      return currentState;
+-    }
+-  },
+-
+-  forceRefreshState: async () => {
+-    set({ loading: true });
+-    try {
+-      const nextState = normalizeTopRightAdState(await forceRefreshTopRightAdState());
+-      set({ state: nextState, loading: false, initialized: true });
+-      persistTopRightAdState(nextState);
+-      return nextState;
+-    } catch (error) {
+-      console.error('强制刷新右上角广告位失败:', error);
+-      const currentState = get().state;
+-      set({ state: currentState, loading: false, initialized: true });
+-      return currentState;
+-    }
++    const request = ++latest;
++    const state = await getTopRightAdState();
++    if (request === latest) set({ state });
+   },
+ }));
