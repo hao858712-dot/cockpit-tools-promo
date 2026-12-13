@@ -1,0 +1,51 @@
+name: Build Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [community.patch, promo.test.mjs, .github/workflows/windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: jlcodes99/cockpit-tools
+          ref: e1ef55ce9f158dd1ee9fd682cf8d9aa1b79601e8
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Apply community changes and test the banner
+        working-directory: app
+        run: |
+          git apply --ignore-space-change ../community.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test ../promo.test.mjs
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/sidecars/cockpit-cliproxy/go.mod
+          cache: false
+      - name: Install frontend dependencies
+        working-directory: app
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+      - name: Build unsigned Windows x64 installer
+        working-directory: app
+        run: npx tauri build --ci --bundles nsis --config src-tauri/tauri.ci.conf.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cockpit-Tools-Community-Windows-x64
+          path: app/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30
